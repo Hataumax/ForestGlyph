@@ -13,8 +13,13 @@ jobs:
           mkdir -p /tmp/forest-tests
           javac -d /tmp/forest-tests app/src/main/java/fr/forestglyph/{Bonsai,TimerParser}.java tests/RendererTest.java
           java -cp /tmp/forest-tests fr.forestglyph.RendererTest
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Use preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -d "$ANDROID_HOME"
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
+            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          fi
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
