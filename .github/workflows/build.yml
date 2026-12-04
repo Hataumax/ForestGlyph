@@ -1,5 +1,8 @@
 name: Build Forest Glyph
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
+  actions: read
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -11,7 +14,7 @@ jobs:
           java-version: '17'
       - run: |
           mkdir -p /tmp/forest-tests
-          javac -d /tmp/forest-tests app/src/main/java/fr/forestglyph/{Bonsai,TimerParser}.java tests/RendererTest.java
+          javac -d /tmp/forest-tests app/src/main/java/fr/forestglyph/{Bonsai,TimerParser,RewardWindow}.java tests/RendererTest.java
           java -cp /tmp/forest-tests fr.forestglyph.RendererTest
       - name: Use preinstalled Android SDK
         run: |
@@ -25,7 +28,33 @@ jobs:
           gradle-version: '8.9'
       - run: mkdir -p app/libs && curl -fL --retry 3 https://raw.githubusercontent.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/main/glyph-matrix-sdk-2.0.aar -o app/libs/glyph-matrix-sdk-2.0.aar
       - run: gradle --no-daemon :app:assembleDebug
+      - name: Fetch V1 for certificate comparison
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ForestGlyph-APK
+          run-id: 47348766125
+          github-token: ${{ github.token }}
+          path: /tmp/forest-v1
+      - name: Compare signing certificates
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          SIGN="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$SIGN" verify --print-certs "$APK"
+          if [ -f /tmp/forest-v1/app-debug.apk ]; then
+            OLD=$("$SIGN" verify --print-certs /tmp/forest-v1/app-debug.apk | grep 'certificate SHA-256 digest')
+            NEW=$("$SIGN" verify --print-certs "$APK" | grep 'certificate SHA-256 digest')
+            if [ "$OLD" = "$NEW" ]; then echo "V1 and V2 certificates MATCH"; else echo "V1 and V2 certificates DIFFER: uninstall V1 before installing V2"; fi
+          else echo "V1 certificate comparison unavailable"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ForestGlyph-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish direct APK download
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk ForestGlyph-v2.apk
+          gh release create "v2.0-alpha-${GITHUB_RUN_NUMBER}" ForestGlyph-v2.apk --target "$GITHUB_SHA" --title "Forest Glyph V2" --notes "Rotating coin for 60 seconds, stronger animation, Always-on support. Debug APK; device test required."
